@@ -42,8 +42,8 @@ READY=true;TAB="leads";CARS=null;shell();await load();subscribe()}
 
 function shell(){
 el("app").innerHTML=`<div class='adm-wrap'><div class='adm-top'>${LOGO}<div class='right'><span class='pill' id='newc' style='display:none'></span><button class='chip' id='refresh' title='Обновить'>⟳</button><button class='chip' id='logout'>Выйти</button></div></div>
-<div class='tabs'><button class='chip on' data-tab='leads'>📥 Заявки</button><button class='chip' data-tab='cars'>🚗 Автомобили</button></div>
-<div id='tab-leads'><div class='filters' id='flt'></div><div id='list'><div class='empty'>Загрузка…</div></div></div><div id='tab-cars' style='display:none'></div></div>`}
+<div class='tabs'><button class='chip on' data-tab='leads'>📥 Заявки</button><button class='chip' data-tab='cars'>🚗 Автомобили</button><button class='chip' data-tab='stats'>📊 Статистика</button></div>
+<div id='tab-leads'><div class='filters' id='flt'></div><div id='list'><div class='empty'>Загрузка…</div></div></div><div id='tab-cars' style='display:none'></div><div id='tab-stats' style='display:none'></div></div>`}
 
 async function signFirst(){
 var need=[];LEADS.forEach(function(l){var p=(l.photos||[])[0];if(p&&!SIGN[p]&&need.indexOf(p)<0)need.push(p)});
@@ -119,7 +119,7 @@ var card=e.target.closest(".lead");if(card){openDetail(card.dataset.id);return}
 var b=e.target.closest("button");if(!b)return;
 if(b.id=="cx"){var mm=el("cm");if(mm)mm.remove();OPEN=null;return}
 if(b.id=="logout"){sb.auth.signOut().then(function(){LEADS=[];showLogin()});return}
-if(b.id=="refresh"){load();if(TAB=="cars"){CARS=null;loadCars()}toast("Обновлено");return}
+if(b.id=="refresh"){load();if(TAB=="cars"){CARS=null;loadCars()}if(TAB=="stats")loadStats();toast("Обновлено");return}
 if(b.dataset.f){FILTER=b.dataset.f;draw();return}
 if(b.dataset.st){setStatus(OPEN,b.dataset.st);return}
 if(b.id=="del"){el("delbox").innerHTML="<div class='hint' style='margin-top:10px'>Удалить заявку и все её фото навсегда?</div><div class='dact'><button class='btn danger' id='delyes' style='background:#c0392b;color:#fff'>Да, удалить</button><button class='btn ghost' id='delno'>Отмена</button></div>";return}
@@ -136,12 +136,33 @@ await enter()});
 document.addEventListener("visibilitychange",function(){if(!document.hidden&&READY)load()});
 
 
+
+/* ============ СТАТИСТИКА САЙТА ============ */
+var STPERIOD="30d",STDATA=null;
+function statDate(s){return s?new Date(s).toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"}):"—"}
+async function loadStats(){
+var box=el("tab-stats");if(!box||TAB!="stats")return;
+box.innerHTML="<div class='empty'>Загрузка статистики…</div>";
+var r=await sb.rpc("stats_dashboard",{p_period:STPERIOD});
+if(r.error){box.innerHTML="<div class='empty'>Не удалось получить статистику. Выполните <b>supabase/stats-setup.sql</b> в Supabase SQL Editor. "+esc(r.error.message||"")+"</div>";console.error(r.error);return}
+STDATA=r.data||{};drawStats()}
+function drawStats(){
+var box=el("tab-stats");if(!box||!STDATA)return;var d=STDATA;
+var periods=[["today","Сегодня"],["7d","7 дней"],["30d","30 дней"],["all","Всё время"]];
+var bars=(d.daily||[]),max=Math.max(1,...bars.map(function(x){return Number(x.views)||0}));
+var chart="<div class='stats-chart'>"+bars.map(function(x){var h=Math.max(3,Math.round((Number(x.views)||0)/max*100));return "<div class='stats-barcol' title='"+esc(x.day)+" · "+fmt(x.views)+"'><div class='stats-bar' style='height:"+h+"%'></div><small>"+esc(String(x.day).slice(5))+"</small></div>"}).join("")+"</div>";
+var cars=d.cars||[];
+box.innerHTML="<div class='stats-head'><h2>📊 Статистика сайта</h2><div class='stats-period'>"+periods.map(function(p){return "<button class='chip"+(STPERIOD==p[0]?" on":"")+"' data-stperiod='"+p[0]+"'>"+p[1]+"</button>"}).join("")+"</div></div>"
++"<div class='stats-cards'><div class='stats-card'><span>Посещения за период</span><b>"+fmt(d.visits_period)+"</b></div><div class='stats-card'><span>Уникальные посетители</span><b>"+fmt(d.unique_period)+"</b></div><div class='stats-card'><span>Всего посещений</span><b>"+fmt(d.visits_all)+"</b></div><div class='stats-card'><span>Просмотры карточек авто</span><b>"+fmt(d.car_views_period)+"</b></div><div class='stats-card'><span>Сегодня</span><b>"+fmt(d.visits_today)+"</b></div><div class='stats-card'><span>Последние 7 дней</span><b>"+fmt(d.visits_7d)+"</b></div><div class='stats-card'><span>Последние 30 дней</span><b>"+fmt(d.visits_30d)+"</b></div></div>"
++"<section class='stats-panel'><h3>Посещаемость по дням</h3>"+chart+"</section><section class='stats-panel'><h3>Популярные автомобили</h3><div class='stats-tablewrap'><table class='stats-table'><thead><tr><th>Рейтинг</th><th>Автомобиль</th><th>Всего</th><th>Сегодня</th><th>7 дней</th><th>30 дней</th></tr></thead><tbody>"+(cars.length?cars.map(function(c,i){return "<tr><td>"+(i+1)+"</td><td>"+esc(c.car_name||c.car_slug||"Автомобиль")+"</td><td>"+fmt(c.total)+"</td><td>"+fmt(c.today)+"</td><td>"+fmt(c.days7)+"</td><td>"+fmt(c.days30)+"</td></tr>"}).join(""):"<tr><td colspan='6'>Пока нет просмотров карточек автомобилей</td></tr>")+"</tbody></table></div></section>"
++"<section class='stats-panel'><h3>Последние посещения</h3><div class='stats-tablewrap'><table class='stats-table'><thead><tr><th>Дата и время</th><th>Страница / авто</th><th>Источник</th><th>Тип</th></tr></thead><tbody>"+(d.recent||[]).map(function(v){return "<tr><td>"+esc(statDate(v.created_at))+"</td><td>"+esc(v.car_slug?"Авто: "+v.car_slug:v.page_path||"/")+"</td><td>"+esc(v.referrer_domain||"Прямой / неизвестен")+"</td><td>"+(v.event_type=="car_view"?"Просмотр авто":"Посещение")+"</td></tr>"}).join("")+"</tbody></table></div></section>"}
+
 /* ============ УПРАВЛЕНИЕ АВТОМОБИЛЯМИ (таблица cars + хранилище car-photos) ============ */
 var CBUCKET="car-photos",CARS=null,CE=null,TAB="leads";
 function carName(c){return((c.brand||"")+" "+(c.model||"")).trim()}
 function pathOf(u){var s=String(u),k="/"+CBUCKET+"/",i=s.indexOf(k);return i<0?null:decodeURIComponent(s.slice(i+k.length).split("?")[0])}
 function numOf(v){var n=parseInt(String(v==null?"":v).replace(/\D/g,""),10);return isNaN(n)?null:n}
-function setTab(t){TAB=t;el("tab-leads").style.display=t=="leads"?"":"none";el("tab-cars").style.display=t=="cars"?"":"none";document.querySelectorAll("[data-tab]").forEach(function(b){b.classList.toggle("on",b.dataset.tab==t)});if(t=="cars"&&CARS===null)loadCars()}
+function setTab(t){TAB=t;el("tab-leads").style.display=t=="leads"?"":"none";el("tab-cars").style.display=t=="cars"?"":"none";el("tab-stats").style.display=t=="stats"?"":"none";document.querySelectorAll("[data-tab]").forEach(function(b){b.classList.toggle("on",b.dataset.tab==t)});if(t=="cars"&&CARS===null)loadCars();if(t=="stats")loadStats()}
 async function loadCars(){
 var box=el("tab-cars");if(!box)return;if(CARS===null)box.innerHTML="<div class='empty'>Загрузка…</div>";
 var r=await sb.from("cars").select("*").order("sort_order",{ascending:true}).order("created_at",{ascending:false});
@@ -218,6 +239,7 @@ var m=el("carm");if(m&&e.target===m){closeCarEditor();return}
 var b=e.target.closest("button");
 if(b){
 if(b.dataset.tab){setTab(b.dataset.tab);return}
+if(b.dataset.stperiod){STPERIOD=b.dataset.stperiod;loadStats();return}
 if(b.dataset.cadd){openCarEditor();return}
 if(b.dataset.cmove){moveCar(b.dataset.cid,b.dataset.cmove);return}
 if(b.dataset.ctog){toggleCar(b.dataset.ctog);return}
