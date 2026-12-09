@@ -30,6 +30,7 @@ else{
  sb=window.supabase.createClient(C.SUPABASE_URL,C.SUPABASE_ANON_KEY,{auth:{persistSession:false}});
  fetch(C.SUPABASE_URL+'/auth/v1/health',{headers:{apikey:C.SUPABASE_ANON_KEY}}).then(function(r){row('sb',r.ok,'Supabase отвечает (Auth): '+r.status)}).catch(function(){row('sb',false,'Supabase недоступен (проверьте Project URL / проект не приостановлен)')});
  sb.from('leads').select('id').limit(1).then(function(r){if(r.error)row('sb',false,'Таблица leads: '+r.error.message+' (выполнили ли supabase/setup.sql?)');else row('sb',true,'Таблица leads существует; посетитель заявки НЕ видит (получено строк: '+r.data.length+') — защита RLS работает')});
+ sb.from('cars').select('id').eq('published',true).limit(1).then(function(r){if(r.error)row('sb',false,'Таблица cars: '+r.error.message+' (выполните supabase/cars-setup.sql — сайт пока показывает автомобили из index.html)');else row('sb',true,'Таблица cars работает (опубликованных автомобилей в ответе: '+r.data.length+')')});
  sb.rpc('is_admin').then(function(r){if(r.error)row('sb',false,'Функция is_admin: '+r.error.message);else row('sb',true,'Функция is_admin есть (для посетителя возвращает '+r.data+')')});
 }
 document.getElementById('test').onclick=async function(){
