@@ -6,7 +6,7 @@ function toast(t,ms){var e=el("toast");if(!e){e=document.createElement("div");e.
 function uuid(){if(window.crypto&&crypto.randomUUID)return crypto.randomUUID();var b=new Uint8Array(16);crypto.getRandomValues(b);b[6]=b[6]&15|64;b[8]=b[8]&63|128;var h=Array.prototype.map.call(b,function(x){return("0"+x.toString(16)).slice(-2)}).join("");return h.slice(0,8)+"-"+h.slice(8,12)+"-"+h.slice(12,16)+"-"+h.slice(16,20)+"-"+h.slice(20)}
 function configured(){var c=window.LEGENDA_CONFIG||{};return !!(window.supabase&&c.SUPABASE_URL&&c.SUPABASE_ANON_KEY&&c.SUPABASE_URL.indexOf("YOUR-PROJECT")<0&&c.SUPABASE_ANON_KEY.indexOf("YOUR_ANON")<0)}
 /* уменьшение фото перед загрузкой (быстрее и экономит место) */
-function shrink(file){return new Promise(function(res){var im=new Image(),u=URL.createObjectURL(file);im.onload=function(){var s=Math.min(1,1600/Math.max(im.width,im.height)),c=document.createElement("canvas");c.width=Math.round(im.width*s);c.height=Math.round(im.height*s);c.getContext("2d").drawImage(im,0,0,c.width,c.height);c.toBlob(function(b){URL.revokeObjectURL(u);res(b||file)},"image/jpeg",.85)};im.onerror=function(){URL.revokeObjectURL(u);res(null)};im.src=u})}
+function shrink(file,maxd,q){return new Promise(function(res){var im=new Image(),u=URL.createObjectURL(file);im.onload=function(){var s=Math.min(1,(maxd||1600)/Math.max(im.width,im.height)),c=document.createElement("canvas");c.width=Math.round(im.width*s);c.height=Math.round(im.height*s);c.getContext("2d").drawImage(im,0,0,c.width,c.height);c.toBlob(function(b){URL.revokeObjectURL(u);res(b||file)},"image/jpeg",q||.85)};im.onerror=function(){URL.revokeObjectURL(u);res(null)};im.src=u})}
 /* карусель фото + просмотр на весь экран */
 function carousel(urls){window.CAR_PH=urls;if(!urls.length)return "<div class='mp'>🚗</div>";return "<div class='slw'><div class='sl2' id='sl2'>"+urls.map(function(u,j){return "<img data-lb='"+j+"' src='"+esc(u)+"' alt='' loading='lazy'>"}).join("")+"</div>"+(urls.length>1?"<span class='cnt' id='cnt'>1 / "+urls.length+"</span>":"")+"</div>"}
 function openLb(i){var ph=window.CAR_PH||[];if(!ph.length)return;var o=document.createElement("div");o.id="lb";o.innerHTML="<div class='lbt'><span id='lbc'>"+(i+1)+" / "+ph.length+"</span><button class='chip' id='lbx'>✕ Закрыть</button></div><div class='lbs' id='lbs'>"+ph.map(function(u){return "<img src='"+esc(u)+"' alt=''>"}).join("")+"</div>"+(ph.length>1?"<button class='lbn' id='lbp' style='left:10px'>‹</button><button class='lbn' id='lbq' style='right:10px'>›</button>":"");document.body.appendChild(o);var s=el("lbs");s.scrollLeft=i*s.clientWidth;s.addEventListener("scroll",function(){var k=Math.round(s.scrollLeft/s.clientWidth);el("lbc").textContent=(k+1)+" / "+ph.length})}
@@ -23,7 +23,7 @@ function stCls(s){return s=="На рассмотрении"?"st-rev":s=="Дог�
 function fdate(s){return s?new Date(s).toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"}):""}
 function telOf(p){return String(p||"").replace(/[^+\d]/g,"")}
 var SWOOSH="<svg viewBox='0 0 70 22' width='70' height='22'><path d='M2 20C12 6 38 -2 68 8 42 6 22 12 8 21Z' fill='#2a8cff'/></svg>";
-var LOGO="<div class='logo'>"+SWOOSH+"<span><i>Legenda</i><b>Заявки</b></span></div>";
+var LOGO="<div class='logo'>"+SWOOSH+"<span><i>Legenda</i><b>Админка</b></span></div>";
 
 function beep(){try{var a=new (window.AudioContext||window.webkitAudioContext)(),o=a.createOscillator(),g=a.createGain();o.type="sine";o.frequency.value=880;g.gain.setValueAtTime(.0001,a.currentTime);g.gain.exponentialRampToValueAtTime(.25,a.currentTime+.02);g.gain.exponentialRampToValueAtTime(.0001,a.currentTime+.5);o.connect(g);g.connect(a.destination);o.start();o.stop(a.currentTime+.55)}catch(e){}}
 
@@ -38,11 +38,12 @@ function showSetup(){el("app").innerHTML=`<div class='login'>${LOGO}<h1 style='m
 async function enter(){
 var a=await sb.rpc("is_admin");
 if(a.error||!a.data){await sb.auth.signOut();showLogin("Этот пользователь не имеет доступа к админ-панели");return}
-READY=true;shell();await load();subscribe()}
+READY=true;TAB="leads";CARS=null;shell();await load();subscribe()}
 
 function shell(){
 el("app").innerHTML=`<div class='adm-wrap'><div class='adm-top'>${LOGO}<div class='right'><span class='pill' id='newc' style='display:none'></span><button class='chip' id='refresh' title='Обновить'>⟳</button><button class='chip' id='logout'>Выйти</button></div></div>
-<div class='filters' id='flt'></div><div id='list'><div class='empty'>Загрузка…</div></div></div>`}
+<div class='tabs'><button class='chip on' data-tab='leads'>📥 Заявки</button><button class='chip' data-tab='cars'>🚗 Автомобили</button></div>
+<div id='tab-leads'><div class='filters' id='flt'></div><div id='list'><div class='empty'>Загрузка…</div></div></div><div id='tab-cars' style='display:none'></div></div>`}
 
 async function signFirst(){
 var need=[];LEADS.forEach(function(l){var p=(l.photos||[])[0];if(p&&!SIGN[p]&&need.indexOf(p)<0)need.push(p)});
@@ -118,7 +119,7 @@ var card=e.target.closest(".lead");if(card){openDetail(card.dataset.id);return}
 var b=e.target.closest("button");if(!b)return;
 if(b.id=="cx"){var mm=el("cm");if(mm)mm.remove();OPEN=null;return}
 if(b.id=="logout"){sb.auth.signOut().then(function(){LEADS=[];showLogin()});return}
-if(b.id=="refresh"){load();toast("Обновлено");return}
+if(b.id=="refresh"){load();if(TAB=="cars"){CARS=null;loadCars()}toast("Обновлено");return}
 if(b.dataset.f){FILTER=b.dataset.f;draw();return}
 if(b.dataset.st){setStatus(OPEN,b.dataset.st);return}
 if(b.id=="del"){el("delbox").innerHTML="<div class='hint' style='margin-top:10px'>Удалить заявку и все её фото навсегда?</div><div class='dact'><button class='btn danger' id='delyes' style='background:#c0392b;color:#fff'>Да, удалить</button><button class='btn ghost' id='delno'>Отмена</button></div>";return}
@@ -133,6 +134,104 @@ var r=await sb.auth.signInWithPassword({email:el("em").value.trim(),password:el(
 if(r.error){msg.className="ok show bad";msg.textContent="Неверный логин или пароль";b.disabled=false;b.textContent="Войти";return}
 await enter()});
 document.addEventListener("visibilitychange",function(){if(!document.hidden&&READY)load()});
+
+
+/* ============ УПРАВЛЕНИЕ АВТОМОБИЛЯМИ (таблица cars + хранилище car-photos) ============ */
+var CBUCKET="car-photos",CARS=null,CE=null,TAB="leads";
+function carName(c){return((c.brand||"")+" "+(c.model||"")).trim()}
+function pathOf(u){var s=String(u),k="/"+CBUCKET+"/",i=s.indexOf(k);return i<0?null:decodeURIComponent(s.slice(i+k.length).split("?")[0])}
+function numOf(v){var n=parseInt(String(v==null?"":v).replace(/\D/g,""),10);return isNaN(n)?null:n}
+function setTab(t){TAB=t;el("tab-leads").style.display=t=="leads"?"":"none";el("tab-cars").style.display=t=="cars"?"":"none";document.querySelectorAll("[data-tab]").forEach(function(b){b.classList.toggle("on",b.dataset.tab==t)});if(t=="cars"&&CARS===null)loadCars()}
+async function loadCars(){
+var box=el("tab-cars");if(!box)return;if(CARS===null)box.innerHTML="<div class='empty'>Загрузка…</div>";
+var r=await sb.from("cars").select("*").order("sort_order",{ascending:true}).order("created_at",{ascending:false});
+if(r.error){CARS=null;console.error(r.error);box.innerHTML="<div class='empty'>Не удалось загрузить автомобили: "+esc(r.error.message||r.error.code||"")+".<br><br>Если таблица <b>cars</b> ещё не создана — выполните файл <b>supabase/cars-setup.sql</b> в Supabase → SQL Editor (один раз), затем обновите страницу.</div>";return}
+CARS=r.data||[];drawCars()}
+function drawCars(){
+var box=el("tab-cars");if(!box||!CARS)return;
+var shown=CARS.filter(function(c){return c.published}).length;
+box.innerHTML="<div class='cbar'><b>На сайте: "+shown+" из "+CARS.length+"</b><button class='cta' data-cadd='1' style='padding:12px 18px;font-size:15px'>＋ Добавить автомобиль</button></div>"+(CARS.length?CARS.map(function(c,i){
+var ph=c.photos||[],cover=ph[0];
+return "<article class='crow"+(c.published?"":" hid")+"' data-cedit='"+esc(c.id)+"'><div class='lth'>"+(cover?"<img src='"+esc(cover)+"' alt=''>":"🚗")+(ph.length>1?"<span class='cnt'>"+ph.length+" фото</span>":"")+"</div><div class='lbody'><div class='lt'><b>"+esc(carName(c))+"</b><span class='st "+(c.published?"st-ok":"")+"'>"+(c.published?"На сайте":"Скрыт")+"</span></div><div class='lsub'>"+[c.year?c.year+" г.":"",c.mileage!=null?fmt(c.mileage)+" км":"",c.engine||""].filter(Boolean).map(esc).join(" • ")+"</div><div class='lsub'><b style='color:var(--text)'>"+fmt(c.price)+" ₽</b></div><div class='carbtns'><button class='chip' data-cmove='up' data-cid='"+esc(c.id)+"'"+(i==0?" disabled":"")+">↑</button><button class='chip' data-cmove='down' data-cid='"+esc(c.id)+"'"+(i==CARS.length-1?" disabled":"")+">↓</button><button class='chip' data-ctog='"+esc(c.id)+"'>"+(c.published?"Скрыть с сайта":"Показать на сайте")+"</button></div></div></article>"}).join(""):"<div class='empty'>Автомобилей пока нет. Нажмите «Добавить автомобиль».</div>")}
+
+async function moveCar(id,dir){
+var l=CARS.slice(),i=l.findIndex(function(x){return x.id==id}),j=dir=="up"?i-1:i+1;
+if(i<0||j<0||j>=l.length)return;var t=l[i];l[i]=l[j];l[j]=t;var ups=[];
+l.forEach(function(c,k){var so=(k+1)*10;if(c.sort_order!==so){c.sort_order=so;ups.push(sb.from("cars").update({sort_order:so}).eq("id",c.id))}});
+CARS=l;drawCars();var rs=await Promise.all(ups);
+if(rs.some(function(r){return r.error})){toast("Не удалось сохранить порядок");CARS=null;loadCars()}}
+async function toggleCar(id){
+var c=CARS.find(function(x){return x.id==id});if(!c)return;var v=!c.published;
+var r=await sb.from("cars").update({published:v}).eq("id",id);
+if(r.error){toast("Не удалось изменить");return}c.published=v;drawCars();toast(v?"Автомобиль показывается на сайте":"Автомобиль скрыт с сайта")}
+
+function openCarEditor(id){
+var c=id?CARS.find(function(x){return x.id==id}):null;if(id&&!c)return;
+CE={id:c?c.id:uuid(),isNew:!c,orig:c?(c.photos||[]).slice():[],added:[],f:{brand:c?c.brand:"",model:c?c.model:"",year:c&&c.year?c.year:"",mileage:c&&c.mileage!=null?c.mileage:"",engine:c?c.engine:"",price:c&&c.price?c.price:"",description:c?c.description:"",published:c?c.published:true,photos:c?(c.photos||[]).slice():[]}};
+var m=document.createElement("div");m.id="carm";document.body.appendChild(m);fillCarEditor()}
+function fillCarEditor(){
+var m=el("carm");if(!m||!CE)return;var f=CE.f,old=m.querySelector(".mc"),top=old?old.scrollTop:0;
+function inp(k,label,ph,attr){return "<label class='fld'>"+label+"<input data-ce='"+k+"' value='"+esc(f[k])+"' placeholder='"+esc(ph||"")+"' "+(attr||"")+"></label>"}
+m.innerHTML="<div class='mc big'><button class='chip' id='ccx'>✕ Закрыть</button><h2 style='margin-top:10px'>"+(CE.isNew?"Новый автомобиль":"Редактирование автомобиля")+"</h2>"
++"<div class='two'>"+inp("brand","Марка","Toyota","maxlength='60'")+inp("model","Модель","Land Cruiser","maxlength='80'")+"</div>"
++"<div class='two'>"+inp("year","Год выпуска","2005","inputmode='numeric' maxlength='4'")+inp("mileage","Пробег, км","150000","inputmode='numeric'")+"</div>"
++inp("engine","Двигатель / КПП / характеристики","2.0 л · АКПП","maxlength='120'")
++inp("price","Цена, ₽","1500000","inputmode='numeric'")
++"<label class='fld'>Описание<textarea data-ce='description' maxlength='5000' placeholder='Состояние, комплектация, количество владельцев…'>"+esc(f.description)+"</textarea></label>"
++"<label class='chk'><input type='checkbox' data-ce='published'"+(f.published?" checked":"")+"> Показывать на главной странице сайта</label>"
++"<div class='hint'>Фото ("+f.photos.length+"). Первое фото — главное, оно показывается в каталоге.</div><div class='pgrid'>"
++f.photos.map(function(u,j){return "<div class='pth'><img src='"+esc(u)+"' alt=''>"+(j==0?"<span class='main'>★ Главное</span>":"<button class='chip' data-pmain='"+j+"'>Сделать главным</button>")+"<button class='chip' data-prm='"+j+"'>Убрать</button></div>"}).join("")+"</div>"
++"<label class='fld'>Добавить фото (можно сразу несколько)<input type='file' id='cphin' accept='image/*' multiple></label>"
++"<div class='dact'><button class='cta' id='csave'>Сохранить</button>"+(CE.isNew?"":"<button class='btn ghost danger' id='cdel'>🗑 Удалить автомобиль</button>")+"</div><div id='cdelbox'></div></div>";
+var nm=m.querySelector(".mc");if(nm)nm.scrollTop=top}
+async function closeCarEditor(){
+if(!CE)return;
+var m=el("carm");if(m)m.remove();var ce=CE;CE=null;
+if(ce.added.length){var ps=ce.added.map(pathOf).filter(Boolean);if(ps.length)sb.storage.from(CBUCKET).remove(ps)}}
+async function addCarPhotos(files){
+if(!CE)return;var n=0;toast("Загружаю фото…",8000);
+for(var i=0;i<files.length;i++){
+var blob=await shrink(files[i],2000,.9);if(!blob){toast("Не удалось прочитать файл «"+files[i].name+"»");continue}
+var p=CE.id+"/"+uuid()+".jpg",r=await sb.storage.from(CBUCKET).upload(p,blob,{contentType:"image/jpeg",upsert:false});
+if(r.error){console.error(r.error);toast("Не удалось загрузить фото: "+(r.error.message||""));break}
+var url=sb.storage.from(CBUCKET).getPublicUrl(p).data.publicUrl;CE.f.photos.push(url);CE.added.push(url);n++}
+if(n)toast("Загружено фото: "+n);fillCarEditor()}
+async function saveCar(){
+if(!CE)return;var f=CE.f,brand=String(f.brand).trim(),model=String(f.model).trim(),year=numOf(f.year);
+if(!brand||!model){toast("Укажите марку и модель");return}
+if(year!==null&&(year<1900||year>2100)){toast("Проверьте год выпуска");return}
+var row={brand:brand,model:model,year:year,mileage:numOf(f.mileage),engine:String(f.engine).trim(),price:numOf(f.price)||0,description:String(f.description),published:!!f.published,photos:f.photos};
+var b=el("csave");if(b){b.disabled=true;b.textContent="Сохраняем…"}
+var r;if(CE.isNew){row.id=CE.id;row.sort_order=(CARS.length?Math.min.apply(null,CARS.map(function(c){return c.sort_order||0})):10)-10;r=await sb.from("cars").insert(row)}else r=await sb.from("cars").update(row).eq("id",CE.id);
+if(r.error){console.error(r.error);toast("Не удалось сохранить: "+(r.error.message||""));if(b){b.disabled=false;b.textContent="Сохранить"}return}
+var del=CE.orig.filter(function(u){return f.photos.indexOf(u)<0}).concat(CE.added.filter(function(u){return f.photos.indexOf(u)<0})).map(pathOf).filter(Boolean);
+if(del.length)await sb.storage.from(CBUCKET).remove(del);
+var m=el("carm");if(m)m.remove();CE=null;toast("Сохранено");CARS=null;await loadCars()}
+async function deleteCar(){
+if(!CE)return;var r=await sb.from("cars").delete().eq("id",CE.id);
+if(r.error){toast("Не удалось удалить");console.error(r.error);return}
+var ps=CE.orig.concat(CE.added).map(pathOf).filter(Boolean);if(ps.length)await sb.storage.from(CBUCKET).remove(ps);
+var m=el("carm");if(m)m.remove();CE=null;toast("Автомобиль удалён");CARS=null;await loadCars()}
+
+document.addEventListener("click",function(e){
+var m=el("carm");if(m&&e.target===m){closeCarEditor();return}
+var b=e.target.closest("button");
+if(b){
+if(b.dataset.tab){setTab(b.dataset.tab);return}
+if(b.dataset.cadd){openCarEditor();return}
+if(b.dataset.cmove){moveCar(b.dataset.cid,b.dataset.cmove);return}
+if(b.dataset.ctog){toggleCar(b.dataset.ctog);return}
+if(b.id=="ccx"){closeCarEditor();return}
+if(b.id=="csave"){saveCar();return}
+if(b.dataset.pmain!==undefined&&CE){var ph=CE.f.photos,k=+b.dataset.pmain,x=ph.splice(k,1)[0];ph.unshift(x);fillCarEditor();return}
+if(b.dataset.prm!==undefined&&CE){CE.f.photos.splice(+b.dataset.prm,1);fillCarEditor();return}
+if(b.id=="cdel"){el("cdelbox").innerHTML="<div class='hint' style='margin-top:10px'>Удалить автомобиль и все его загруженные фото навсегда?</div><div class='dact'><button class='btn' id='cdelyes' style='background:#c0392b;color:#fff'>Да, удалить</button><button class='btn ghost' id='cdelno'>Отмена</button></div>";return}
+if(b.id=="cdelno"){el("cdelbox").innerHTML="";return}
+if(b.id=="cdelyes"){b.disabled=true;deleteCar();return}
+return}
+var row=e.target.closest(".crow");if(row)openCarEditor(row.dataset.cedit)});
+document.addEventListener("input",function(e){var t=e.target;if(!CE||!t.dataset||t.dataset.ce===undefined||t.type=="checkbox")return;CE.f[t.dataset.ce]=t.value});
+document.addEventListener("change",function(e){var t=e.target;if(!CE||!t.dataset)return;if(t.dataset.ce!==undefined&&t.type=="checkbox"){CE.f[t.dataset.ce]=t.checked;return}if(t.id=="cphin"&&t.files.length){var fl=Array.prototype.slice.call(t.files);t.value="";addCarPhotos(fl)}});
 
 (async function(){
 if(!configured()){showSetup();return}
