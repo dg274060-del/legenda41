@@ -1,3 +1,14 @@
+
+/* Privacy-conscious analytics: anonymous random IDs only, no form data or IP storage */
+function trackStat(type,path,slug){
+if(!sb||!window.LEGENDA_CONFIG)return;
+try{
+var visitor=localStorage.getItem("legendaStatsVisitor");if(!visitor){visitor=uuid();localStorage.setItem("legendaStatsVisitor",visitor)}
+var session=sessionStorage.getItem("legendaStatsSession");if(!session){session=uuid();sessionStorage.setItem("legendaStatsSession",session)}
+var ref="";try{if(document.referrer){var u=new URL(document.referrer);if(u.host!==location.host)ref=u.hostname.slice(0,120)}}catch(x){}
+sb.rpc("record_site_stat",{p_visitor_id:visitor,p_session_id:session,p_event_type:type,p_page_path:String(path||"/").slice(0,300),p_car_slug:slug?String(slug).slice(0,120):null,p_referrer_domain:ref||null}).then(function(r){if(r.error)console.warn("stats",r.error.message)})
+}catch(e){console.warn("stats unavailable",e)}
+}
 var D=JSON.parse(el("data").textContent),cur="Все",sb=null;
 var PLANE="<svg viewBox='0 0 24 24' width='16' height='16' fill='currentColor'><path d='M21.5 3.5 2.8 10.7c-.9.4-.9 1.1-.2 1.3l4.7 1.5 1.8 5.5c.2.6.4.7.9.7.4 0 .6-.2.9-.4l2.2-2.1 4.6 3.4c.8.5 1.5.2 1.7-.8L22.9 5c.3-1.2-.4-1.7-1.4-1.5z'/></svg>";
 var SWOOSH="<svg viewBox='0 0 70 22' width='70' height='22'><path d='M2 20C12 6 38 -2 68 8 42 6 22 12 8 21Z' fill='#2a8cff'/></svg>";
@@ -6,6 +17,7 @@ function tg(){return D.tg.replace(/^@/,"")}
 function carPh(c){var a=(c.photos||[]).slice();if(c.img&&a.indexOf(c.img)<0)a.unshift(c.img);return a}
 
 function view(){
+trackStat("page_view",location.pathname,null);
 document.title=D.b1+" "+D.b2+" — выкуп автомобилей";
 el("app").innerHTML=`
 <header><div class='wrap hd'><a class='logo' href='#top'>${SWOOSH}<span><i>${esc(D.b1)}</i><b>${esc(D.b2)}</b></span></a>
@@ -54,7 +66,7 @@ el("grid").innerHTML=list.length?list.map(function(c){
 return `<article class='car' data-open='${D.cars.indexOf(c)}'><div class='pic'>${c.img?`<img src='${esc(c.img)}' alt='${esc(c.n)}' loading='lazy'>`:'🚗'}</div><div class='info'><h3>${esc(c.n)}</h3><div class='specs'>${esc(c.y)} • ${esc(c.e)} • ${fmt(c.km)} км</div><div class='row2'><div class='price'>${fmt(c.p)} ₽</div><span class='go'>→</span></div></div></article>`}).join(""):'<div class="empty">Сейчас по таким условиям машин нет — измените фильтры или предложите свою машину.</div>';
 }
 
-function openCar(i){var c=D.cars[i];if(!c)return;var msg="Здравствуйте! Интересует "+c.n+" "+c.y+" ("+fmt(c.p)+" ₽)";var m=document.createElement("div");m.id="cm";
+function openCar(i){var c=D.cars[i];if(!c)return;trackStat("car_view",location.pathname,c.slug||c.id||String(c.n||"").toLowerCase().replace(/[^a-z0-9а-я]+/g,"-"));var msg="Здравствуйте! Интересует "+c.n+" "+c.y+" ("+fmt(c.p)+" ₽)";var m=document.createElement("div");m.id="cm";
 m.innerHTML=`<div class='mc'><button class='chip' id='cx'>✕ Закрыть</button>${carousel(carPh(c))}<h2>${esc(c.n)}</h2><div class='price'>${fmt(c.p)} ₽</div><div class='specs'>${esc(c.y)} г. · ${fmt(c.km)} км · ${esc(c.e)}</div>${c.d?`<p class='desc'>${esc(c.d)}</p>`:''}<div class='row'><a class='btn' href='tel:${esc(tel())}'>📞 ${esc(D.phone)}</a><a class='btn ghost' target='_blank' rel='noopener' href='https://t.me/${esc(tg())}?text=${encodeURIComponent(msg)}'>✈️ Написать в Telegram</a></div></div>`;
 document.body.appendChild(m)}
 
@@ -103,4 +115,16 @@ btn.disabled=false;btn.textContent="Предложить автомобиль"
 });
 
 try{if(configured())sb=window.supabase.createClient(window.LEGENDA_CONFIG.SUPABASE_URL,window.LEGENDA_CONFIG.SUPABASE_ANON_KEY,{auth:{persistSession:false,autoRefreshToken:false}})}catch(e){console.error(e)}
-view();
+
+/* Каталог автомобилей берётся из Supabase (таблица cars — ею управляет админка).
+   Если таблицы нет или база недоступна — показываются автомобили, зашитые в index.html. */
+function mapCar(r){var ph=(r.photos||[]).slice();return{id:r.id,slug:r.slug||r.id,n:((r.brand||"")+" "+(r.model||"")).trim(),c:r.brand||"",y:r.year||"",km:r.mileage||0,e:r.engine||"",p:Number(r.price)||0,d:r.description||"",photos:ph,img:ph[0]||""}}
+async function loadCars(){
+if(!sb)return null;
+try{var r=await sb.from("cars").select("*").eq("published",true).order("sort_order",{ascending:true}).order("created_at",{ascending:false});
+if(r.error||!r.data)return null;return r.data.map(mapCar)}catch(e){return null}}
+(async function(){
+var cars=await Promise.race([loadCars(),new Promise(function(res){setTimeout(function(){res(null)},3000)})]);
+if(cars)D.cars=cars;
+view()
+})();
