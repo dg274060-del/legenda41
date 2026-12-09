@@ -38,7 +38,7 @@ ${D.side?`<img class='side' src='${esc(D.side)}' alt='' loading='lazy'>`:''}</se
 </main>
 <footer id='contacts'><div class='wrap ft'><a class='logo' href='#top'>${SWOOSH}<span><i>${esc(D.b1)}</i><b>${esc(D.b2)}</b></span></a>
 <div><h4>Свяжитесь с нами:</h4><div class='soc'><a class='wa' target='_blank' rel='noopener' href='https://wa.me/${esc(tel().replace(/\D/g,''))}'>💬</a><a target='_blank' rel='noopener' href='https://t.me/${esc(tg())}'>${PLANE}</a><a href='tel:${esc(tel())}'>📞</a></div><a class='pn' href='tel:${esc(tel())}'>${esc(D.phone)}</a></div>
-<div><h4>Мы всегда на связи!</h4><p>Продайте свой автомобиль быстро и выгодно вместе с нами!</p><a class='lg' href='admin/'>Вход для администратора</a></div></div></footer>`;
+<div><h4>Мы всегда на связи!</h4><p>Продайте свой автомобиль быстро и выгодно вместе с нами!</p><a class='lg' href='/admin/'>Вход для администратора</a></div></div></footer>`;
 grid();reveal();
 }
 

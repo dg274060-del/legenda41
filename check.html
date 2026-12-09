@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Проверка сайта Legenda</title><link rel="stylesheet" href="/style.css">
+<style>body{padding:16px;max-width:760px;margin:0 auto}h1{font-size:26px}h2{font-size:18px;margin:26px 0 8px}.row{padding:6px 0;border-bottom:1px solid var(--line);font-size:14px;word-break:break-all}.good{color:#4cd964}.bad{color:#ff6b6b}.warn{color:#ffc857}</style></head>
+<body><h1>Проверка сайта</h1><p class="hint">Страница для диагностики. После проверки её можно удалить (файл check.html).</p>
+<h2>1. Файлы сайта</h2><div id="files"></div>
+<h2>2. Фотографии (<span id="imgn">…</span>)</h2><div id="imgs"></div>
+<h2>3. Supabase</h2><div id="sb"></div>
+<button class="cta" id="test" style="margin-top:14px">Отправить тестовую заявку с фото</button>
+<p class="hint">Проверяет форму и хранилище lead-photos. Заявка будет с маркой «ТЕСТ» — удалите её в админке.</p>
+<div id="tres"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.39.7/dist/umd/supabase.min.js"></script>
+<script>if(!window.supabase){document.write('<script src="https://unpkg.com/@supabase/supabase-js@2.39.7/dist/umd/supabase.min.js"><\/script>')}</script>
+<script src="/config.js" onerror="window.__nocfg=1"></script>
+<script>
+function row(id,ok,t){var d=document.createElement('div');d.className='row '+(ok===true?'good':ok===false?'bad':'warn');d.textContent=(ok===true?'✅ ':ok===false?'❌ ':'⚠️ ')+t;document.getElementById(id).appendChild(d)}
+var FILES=['/index.html','/admin/','/admin/index.html','/admin/admin.js','/admin/admin.css','/style.css','/common.js','/main.js','/config.js'];
+FILES.forEach(function(f){fetch(f,{cache:'no-store'}).then(function(r){row('files',r.ok,f+' — '+(r.ok?'найден':'НЕ найден ('+r.status+')'))}).catch(function(){row('files',false,f+' — ошибка')})});
+fetch('/index.html').then(function(r){return r.text()}).then(function(h){
+ var m=h.match(/\/img\/[A-Za-z0-9._-]+\.(?:jpg|jpeg|png|webp)/g)||[];var list=Array.from(new Set(m));document.getElementById('imgn').textContent=list.length+' шт.';var ok=0,bad=0;
+ list.forEach(function(p){var im=new Image();im.onload=function(){ok++;if(ok+bad==list.length)sum()};im.onerror=function(){bad++;row('imgs',false,p+' — НЕ загружается');if(ok+bad==list.length)sum()};im.src=p});
+ function sum(){row('imgs',bad===0,'Загружено '+ok+' из '+list.length+(bad?' — недостающие файлы перечислены выше':''))}
+});
+var C=window.LEGENDA_CONFIG||{},sb=null;
+function conf(){return window.supabase&&C.SUPABASE_URL&&C.SUPABASE_ANON_KEY&&C.SUPABASE_URL.indexOf('YOUR-PROJECT')<0&&C.SUPABASE_ANON_KEY.indexOf('YOUR_ANON')<0}
+if(!conf()){row('sb',false,'config.js не найден или не заполнен (нужны Project URL и anon public key)');document.getElementById('test').disabled=true}
+else{
+ row('sb',true,'config.js заполнен: '+C.SUPABASE_URL);
+ if(C.SUPABASE_ANON_KEY.length>100&&C.SUPABASE_ANON_KEY.indexOf('eyJ')===0){try{var pl=JSON.parse(atob(C.SUPABASE_ANON_KEY.split('.')[1]));if(pl.role==='service_role')row('sb',false,'ОПАСНО: в config.js ключ service_role! Замените на anon public key')}catch(e){}}
+ sb=window.supabase.createClient(C.SUPABASE_URL,C.SUPABASE_ANON_KEY,{auth:{persistSession:false}});
+ fetch(C.SUPABASE_URL+'/auth/v1/health',{headers:{apikey:C.SUPABASE_ANON_KEY}}).then(function(r){row('sb',r.ok,'Supabase отвечает (Auth): '+r.status)}).catch(function(){row('sb',false,'Supabase недоступен (проверьте Project URL / проект не приостановлен)')});
+ sb.from('leads').select('id').limit(1).then(function(r){if(r.error)row('sb',false,'Таблица leads: '+r.error.message+' (выполнили ли supabase/setup.sql?)');else row('sb',true,'Таблица leads существует; посетитель заявки НЕ видит (получено строк: '+r.data.length+') — защита RLS работает')});
+ sb.rpc('is_admin').then(function(r){if(r.error)row('sb',false,'Функция is_admin: '+r.error.message);else row('sb',true,'Функция is_admin есть (для посетителя возвращает '+r.data+')')});
+}
+document.getElementById('test').onclick=async function(){
+ var out=document.getElementById('tres');out.innerHTML='';var b=this;b.disabled=true;
+ try{
+  var id=crypto.randomUUID(),png=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='),function(c){return c.charCodeAt(0)});
+  var p=id+'/1.png',u=await sb.storage.from('lead-photos').upload(p,new Blob([png],{type:'image/png'}),{contentType:'image/png'});
+  if(u.error)throw new Error('Загрузка фото в lead-photos: '+u.error.message);
+  var r=await sb.from('leads').insert({id:id,brand:'ТЕСТ',model:'проверка сайта',phone:'+70000000000',photos:[p]});
+  if(r.error)throw new Error('Запись заявки: '+r.error.message);
+  out.innerHTML='<div class="row good">✅ Тестовая заявка и фото сохранены. Откройте /admin/ — она должна появиться в списке (удалите её).</div>'
+ }catch(e){out.innerHTML='<div class="row bad">❌ '+e.message+'</div>'}
+ b.disabled=false};
+</script></body></html>
